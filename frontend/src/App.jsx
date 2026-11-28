@@ -24,6 +24,7 @@ function App() {
 
   const [selectedGroup, setSelectedGroup] = useState(null);
 
+  // Restore login session
   useEffect(() => {
     const restoreSession = async () => {
       const token = localStorage.getItem("token");
@@ -47,23 +48,24 @@ function App() {
     restoreSession();
   }, []);
 
+  // Fetch groups
+  const fetchGroups = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const data = await apiRequest("/api/groups");
+      setGroups(data);
+    } catch (error) {
+      setError(error.message || "Unable to load groups. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Fetch groups after login
   useEffect(() => {
     if (!user) return;
-
-    const fetchGroups = async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const data = await apiRequest("/api/groups");
-        setGroups(data);
-      } catch (error) {
-        setError(error.message);
-      } finally {
-        setLoading(false);
-      }
-    };
 
     fetchGroups();
   }, [user]);
@@ -104,12 +106,14 @@ function App() {
     setUser(null);
     setGroups([]);
     setSelectedGroup(null);
+    setError("");
   };
 
   // Wait until session restoration is complete
-  if (loading) {
+  if (loading && !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B1120] text-lime-300">
+      <div className="flex min-h-screen items-center justify-center gap-3 bg-[#0B1120] text-lime-300">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-lime-300/30 border-t-lime-300" />
         Restoring your session...
       </div>
     );
@@ -122,7 +126,6 @@ function App() {
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#0B1120] text-white">
-
       {/* Background glow */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -right-40 -top-40 h-96 w-96 rounded-full bg-lime-400/10 blur-[120px]" />
@@ -134,6 +137,7 @@ function App() {
 
         <div className="flex justify-end px-6 pt-4">
           <button
+            type="button"
             onClick={handleLogout}
             className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300 transition hover:border-red-400/50 hover:text-red-400"
           >
@@ -156,6 +160,7 @@ function App() {
               setCreateError("");
             }}
             onSelectGroup={setSelectedGroup}
+            onRetry={fetchGroups}
           />
         )}
 

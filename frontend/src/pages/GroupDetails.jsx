@@ -10,6 +10,7 @@ function GroupDetails({ group, onBack }) {
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [expandedExpense, setExpandedExpense] = useState(null);
   const [balances, setBalances] = useState([]);
   const [settlements, setSettlements] = useState([]);
@@ -58,7 +59,7 @@ function GroupDetails({ group, onBack }) {
     };
 
     fetchGroupData();
-  }, [group.id]);
+  }, [group.id, retry]);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-16">
@@ -84,54 +85,96 @@ function GroupDetails({ group, onBack }) {
       </section>
 
       {loading && (
-        <p className="mt-10 text-slate-400">
-          Loading group data...
-        </p>
+        <div
+          className="mt-10 flex items-center gap-3 text-slate-400"
+          role="status"
+        >
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-lime-300/30 border-t-lime-300" />
+          <span>Loading group data...</span>
+        </div>
       )}
 
-      {error && (
-        <p className="mt-10 text-red-400">{error}</p>
+      {!loading && error && (
+        <div
+          className="mt-10 rounded-2xl border border-red-400/20 bg-red-400/[0.05] p-6 sm:p-8"
+          role="alert"
+        >
+          <div className="flex items-start gap-3">
+            <span className="text-2xl">⚠️</span>
+
+            <div>
+              <h3 className="font-semibold text-red-300">
+                Couldn't load group data
+              </h3>
+
+              <p className="mt-2 break-words text-sm text-slate-400">
+                {error}
+              </p>
+
+              <button
+                onClick={() => setRetry((previousRetry) => previousRetry + 1)}
+                className="mt-5 rounded-full bg-lime-300 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-200"
+              >
+                Try Again
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {!loading && !error && (
         <>
           {/* Balances and settlements */}
           <div className="mt-10 grid gap-6 md:grid-cols-2">
-
             {/* Balances */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-8">
               <h3 className="text-xl font-semibold">Balances</h3>
+
               <p className="mt-1 text-sm text-slate-400">
                 See who owes and who gets money back
               </p>
 
               <div className="mt-6 space-y-4">
-                {balances.map((member) => (
-                  <div
-                    key={member.user_id}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span className="break-words text-slate-300">
-                      {member.name}
-                    </span>
+                {balances.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
+                    <div className="mb-3 text-3xl">💰</div>
 
-                    <span
-                      className={`shrink-0 text-sm font-semibold ${
-                        member.net_balance > 0
-                          ? "text-lime-300"
-                          : member.net_balance < 0
-                          ? "text-red-400"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      {member.net_balance > 0
-                        ? `Gets ₹${member.net_balance}`
-                        : member.net_balance < 0
-                        ? `Owes ₹${Math.abs(member.net_balance)}`
-                        : "Settled up"}
-                    </span>
+                    <p className="font-medium text-slate-300">
+                      No balances to show yet
+                    </p>
+
+                    <p className="mt-2 text-sm text-slate-500">
+                      Add an expense to see how much each member owes or gets back.
+                    </p>
                   </div>
-                ))}
+                ) : (
+                  balances.map((member) => (
+                    <div
+                      key={member.user_id}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <span className="break-words text-slate-300">
+                        {member.name}
+                      </span>
+
+                      <span
+                        className={`shrink-0 text-sm font-semibold ${
+                          member.net_balance > 0
+                            ? "text-lime-300"
+                            : member.net_balance < 0
+                            ? "text-red-400"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {member.net_balance > 0
+                          ? `Gets ₹${member.net_balance}`
+                          : member.net_balance < 0
+                          ? `Owes ₹${Math.abs(member.net_balance)}`
+                          : "Settled up"}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
 
@@ -140,15 +183,30 @@ function GroupDetails({ group, onBack }) {
               <h3 className="text-xl font-semibold">
                 Suggested settlements
               </h3>
+
               <p className="mt-1 text-sm text-slate-400">
                 Simplest way to settle the group's dues
               </p>
 
               <div className="mt-6 space-y-4">
                 {settlements.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    Everyone is settled up.
-                  </p>
+                  <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
+                    <div className="mb-3 text-3xl">
+                      {expenses.length === 0 ? "🤝" : "✓"}
+                    </div>
+
+                    <p className="font-medium text-slate-300">
+                      {expenses.length === 0
+                        ? "No settlements yet"
+                        : "Everyone is settled up"}
+                    </p>
+
+                    <p className="mt-2 text-sm text-slate-500">
+                      {expenses.length === 0
+                        ? "Add an expense to see suggested settlements here."
+                        : "There are no outstanding payments in this group."}
+                    </p>
+                  </div>
                 ) : (
                   settlements.map((settlement, index) => (
                     <div
@@ -176,7 +234,6 @@ function GroupDetails({ group, onBack }) {
           </div>
 
           <div className="mt-12 grid gap-6 md:grid-cols-2">
-
             {/* Members section */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-8">
               <h3 className="text-xl font-semibold">Members</h3>
@@ -235,9 +292,17 @@ function GroupDetails({ group, onBack }) {
 
               <div className="mt-6 space-y-4">
                 {expenses.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    No expenses yet.
-                  </p>
+                  <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
+                    <div className="mb-3 text-3xl">🧾</div>
+
+                    <p className="font-medium text-slate-300">
+                      No expenses yet
+                    </p>
+
+                    <p className="mt-2 text-sm text-slate-500">
+                      Start tracking shared expenses by adding your first one below.
+                    </p>
+                  </div>
                 ) : (
                   expenses.map((expense) => (
                     <div
