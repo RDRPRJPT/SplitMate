@@ -11,12 +11,18 @@ function GroupDetails({ group, onBack }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [financialError, setFinancialError] = useState("");
+  const [financialLoading, setFinancialLoading] = useState(false);
   const [expandedExpense, setExpandedExpense] = useState(null);
   const [balances, setBalances] = useState([]);
   const [settlements, setSettlements] = useState([]);
 
+  // Refresh balances and suggested settlements independently
   const refreshFinancials = async () => {
     try {
+      setFinancialLoading(true);
+      setFinancialError("");
+
       const [balancesData, settlementsData] = await Promise.all([
         apiRequest(`/api/groups/${group.id}/balances`),
         apiRequest(`/api/groups/${group.id}/settlements`),
@@ -25,15 +31,21 @@ function GroupDetails({ group, onBack }) {
       setBalances(balancesData);
       setSettlements(settlementsData);
     } catch (error) {
-      setError(error.message);
+      setFinancialError(
+        error.message || "Unable to refresh financial information."
+      );
+    } finally {
+      setFinancialLoading(false);
     }
   };
 
+  // Fetch all group data
   useEffect(() => {
     const fetchGroupData = async () => {
       try {
         setLoading(true);
         setError("");
+        setFinancialError("");
 
         const [
           membersData,
@@ -51,8 +63,9 @@ function GroupDetails({ group, onBack }) {
         setExpenses(expensesData);
         setBalances(balancesData);
         setSettlements(settlementsData);
+        setExpandedExpense(null);
       } catch (error) {
-        setError(error.message);
+        setError(error.message || "Unable to load group data.");
       } finally {
         setLoading(false);
       }
@@ -64,8 +77,9 @@ function GroupDetails({ group, onBack }) {
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-16">
       <button
+        type="button"
         onClick={onBack}
-        className="mb-10 rounded-full border border-white/10 px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 hover:text-white"
+        className="mb-10 rounded-full border border-white/10 px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300"
       >
         ← Back to groups
       </button>
@@ -79,11 +93,12 @@ function GroupDetails({ group, onBack }) {
           {group.name}
         </h2>
 
-        <p className="mt-4 text-slate-400">
+        <p className="mt-4 text-sm text-slate-400">
           Group ID: {group.id}
         </p>
       </section>
 
+      {/* Main loading state */}
       {loading && (
         <div
           className="mt-10 flex items-center gap-3 text-slate-400"
@@ -94,13 +109,13 @@ function GroupDetails({ group, onBack }) {
         </div>
       )}
 
+      {/* Main error state */}
       {!loading && error && (
-        <div
-          className="mt-10 rounded-2xl border border-red-400/20 bg-red-400/[0.05] p-6 sm:p-8"
-          role="alert"
-        >
+        <div className="mt-10 rounded-2xl border border-red-400/20 bg-red-400/[0.05] p-6 sm:p-8">
           <div className="flex items-start gap-3">
-            <span className="text-2xl">⚠️</span>
+            <span className="text-2xl" aria-hidden="true">
+              ⚠️
+            </span>
 
             <div>
               <h3 className="font-semibold text-red-300">
@@ -112,7 +127,10 @@ function GroupDetails({ group, onBack }) {
               </p>
 
               <button
-                onClick={() => setRetry((previousRetry) => previousRetry + 1)}
+                type="button"
+                onClick={() =>
+                  setRetry((previousRetry) => previousRetry + 1)
+                }
                 className="mt-5 rounded-full bg-lime-300 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-200"
               >
                 Try Again
@@ -124,11 +142,37 @@ function GroupDetails({ group, onBack }) {
 
       {!loading && !error && (
         <>
+          {/* Financial refresh error */}
+          {financialError && (
+            <div className="mt-8 flex flex-col gap-3 rounded-xl border border-red-400/20 bg-red-400/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="break-words text-sm text-red-300" role="alert">
+                Couldn't refresh balances and settlements: {financialError}
+              </p>
+
+              <button
+                type="button"
+                onClick={refreshFinancials}
+                disabled={financialLoading}
+                className="shrink-0 rounded-full border border-red-400/30 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-400/10 disabled:opacity-50"
+              >
+                {financialLoading ? "Refreshing..." : "Retry"}
+              </button>
+            </div>
+          )}
+
           {/* Balances and settlements */}
           <div className="mt-10 grid gap-6 md:grid-cols-2">
             {/* Balances */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-8">
-              <h3 className="text-xl font-semibold">Balances</h3>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-xl font-semibold">Balances</h3>
+
+                {financialLoading && (
+                  <span className="text-xs text-slate-500">
+                    Updating...
+                  </span>
+                )}
+              </div>
 
               <p className="mt-1 text-sm text-slate-400">
                 See who owes and who gets money back
@@ -137,7 +181,9 @@ function GroupDetails({ group, onBack }) {
               <div className="mt-6 space-y-4">
                 {balances.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
-                    <div className="mb-3 text-3xl">💰</div>
+                    <div className="mb-3 text-3xl" aria-hidden="true">
+                      💰
+                    </div>
 
                     <p className="font-medium text-slate-300">
                       No balances to show yet
@@ -158,7 +204,7 @@ function GroupDetails({ group, onBack }) {
                       </span>
 
                       <span
-                        className={`shrink-0 text-sm font-semibold ${
+                        className={`shrink-0 text-right text-sm font-semibold ${
                           member.net_balance > 0
                             ? "text-lime-300"
                             : member.net_balance < 0
@@ -191,7 +237,7 @@ function GroupDetails({ group, onBack }) {
               <div className="mt-6 space-y-4">
                 {settlements.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
-                    <div className="mb-3 text-3xl">
+                    <div className="mb-3 text-3xl" aria-hidden="true">
                       {expenses.length === 0 ? "🤝" : "✓"}
                     </div>
 
@@ -210,15 +256,17 @@ function GroupDetails({ group, onBack }) {
                 ) : (
                   settlements.map((settlement, index) => (
                     <div
-                      key={index}
+                      key={`${settlement.from}-${settlement.to}-${index}`}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.03] p-3 sm:gap-3 sm:p-4"
                     >
-                      <div className="break-words text-sm">
-                        <span className="text-slate-300">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                        <span className="break-words text-slate-300">
                           {settlement.from}
                         </span>
-                        <span className="mx-2 text-lime-300">→</span>
-                        <span className="text-slate-300">
+
+                        <span className="text-lime-300">→</span>
+
+                        <span className="break-words text-slate-300">
                           {settlement.to}
                         </span>
                       </div>
@@ -233,13 +281,15 @@ function GroupDetails({ group, onBack }) {
             </section>
           </div>
 
+          {/* Members and expenses */}
           <div className="mt-12 grid gap-6 md:grid-cols-2">
-            {/* Members section */}
+            {/* Members */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-8">
               <h3 className="text-xl font-semibold">Members</h3>
 
               <p className="mt-1 text-sm text-slate-400">
-                {members.length} people in this group
+                {members.length}{" "}
+                {members.length === 1 ? "person" : "people"} in this group
               </p>
 
               <div className="mt-6 space-y-4">
@@ -251,13 +301,13 @@ function GroupDetails({ group, onBack }) {
                   members.map((member) => (
                     <div
                       key={member.id}
-                      className="sm:flex sm:items-center sm:justify-between"
+                      className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                     >
-                      <p className="block break-words">
+                      <p className="break-words font-medium">
                         {member.name}
                       </p>
 
-                      <p className="mt-1 block break-all text-sm text-slate-500 sm:mt-0 sm:text-right">
+                      <p className="break-all text-sm text-slate-500 sm:text-right">
                         {member.email}
                       </p>
                     </div>
@@ -282,18 +332,21 @@ function GroupDetails({ group, onBack }) {
               </div>
             </section>
 
-            {/* Expenses section */}
+            {/* Expenses */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-8">
               <h3 className="text-xl font-semibold">Expenses</h3>
 
               <p className="mt-1 text-sm text-slate-400">
-                {expenses.length} recorded expenses
+                {expenses.length}{" "}
+                {expenses.length === 1 ? "recorded expense" : "recorded expenses"}
               </p>
 
               <div className="mt-6 space-y-4">
                 {expenses.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
-                    <div className="mb-3 text-3xl">🧾</div>
+                    <div className="mb-3 text-3xl" aria-hidden="true">
+                      🧾
+                    </div>
 
                     <p className="font-medium text-slate-300">
                       No expenses yet
@@ -310,6 +363,8 @@ function GroupDetails({ group, onBack }) {
                       className="rounded-xl border border-white/10 bg-white/[0.03] p-4"
                     >
                       <button
+                        type="button"
+                        aria-expanded={expandedExpense === expense.id}
                         onClick={() =>
                           setExpandedExpense(
                             expandedExpense === expense.id
@@ -317,7 +372,7 @@ function GroupDetails({ group, onBack }) {
                               : expense.id
                           )
                         }
-                        className="flex w-full items-center justify-between gap-4 text-left"
+                        className="flex w-full items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300"
                       >
                         <div className="min-w-0">
                           <p className="break-words font-medium">
