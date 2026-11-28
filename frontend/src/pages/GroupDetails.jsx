@@ -17,6 +17,14 @@ function GroupDetails({ group, onBack }) {
   const [balances, setBalances] = useState([]);
   const [settlements, setSettlements] = useState([]);
 
+  const [editingExpense, setEditingExpense] = useState(null);
+  const [editDescription, setEditDescription] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editPaidBy, setEditPaidBy] = useState("");
+  const [savingExpense, setSavingExpense] = useState(false);
+  const [deletingExpense, setDeletingExpense] = useState(null);
+  const [expenseActionError, setExpenseActionError] = useState("");
+
   // Refresh balances and suggested settlements independently
   const refreshFinancials = async () => {
     try {
@@ -64,6 +72,8 @@ function GroupDetails({ group, onBack }) {
         setBalances(balancesData);
         setSettlements(settlementsData);
         setExpandedExpense(null);
+        setEditingExpense(null);
+        setExpenseActionError("");
       } catch (error) {
         setError(error.message || "Unable to load group data.");
       } finally {
@@ -73,6 +83,120 @@ function GroupDetails({ group, onBack }) {
 
     fetchGroupData();
   }, [group.id, retry]);
+
+  // Start editing an expense
+  const startEditing = (expense) => {
+    setEditingExpense(expense.id);
+    setEditDescription(expense.description);
+    setEditAmount(String(expense.amount));
+    setEditPaidBy(String(expense.paid_by));
+    setExpenseActionError("");
+  };
+
+  // Cancel editing
+  const cancelEditing = () => {
+    setEditingExpense(null);
+    setEditDescription("");
+    setEditAmount("");
+    setEditPaidBy("");
+    setExpenseActionError("");
+  };
+
+  // Save edited expense
+  const handleUpdateExpense = async (expenseID) => {
+    const description = editDescription.trim();
+    const amount = Number(editAmount);
+    const paidBy = Number(editPaidBy);
+
+    if (!description) {
+      setExpenseActionError("Description is required.");
+      return;
+    }
+
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setExpenseActionError("Enter a valid positive whole-number amount.");
+      return;
+    }
+
+    if (!Number.isSafeInteger(paidBy) || paidBy <= 0) {
+      setExpenseActionError("Please select a valid payer.");
+      return;
+    }
+
+    try {
+      setSavingExpense(true);
+      setExpenseActionError("");
+
+      const updatedExpense = await apiRequest(
+        `/api/expenses/${expenseID}`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            description,
+            amount,
+            paidBy,
+          }),
+        }
+      );
+
+      setExpenses((previousExpenses) =>
+        previousExpenses.map((expense) =>
+          expense.id === expenseID ? updatedExpense : expense
+        )
+      );
+
+      setEditingExpense(null);
+      setEditDescription("");
+      setEditAmount("");
+      setEditPaidBy("");
+
+      await refreshFinancials();
+    } catch (error) {
+      setExpenseActionError(
+        error.message || "Unable to update expense."
+      );
+    } finally {
+      setSavingExpense(false);
+    }
+  };
+
+  // Delete an expense
+  const handleDeleteExpense = async (expenseID) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this expense? This action cannot be undone."
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDeletingExpense(expenseID);
+      setExpenseActionError("");
+
+      await apiRequest(`/api/expenses/${expenseID}`, {
+        method: "DELETE",
+      });
+
+      setExpenses((previousExpenses) =>
+        previousExpenses.filter((expense) => expense.id !== expenseID)
+      );
+
+      if (expandedExpense === expenseID) {
+        setExpandedExpense(null);
+      }
+
+      if (editingExpense === expenseID) {
+        cancelEditing();
+      }
+
+      await refreshFinancials();
+    } catch (error) {
+      setExpenseActionError(
+        error.message || "Unable to delete expense."
+      );
+    } finally {
+      setDeletingExpense(null);
+    }
+  };
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-16">
@@ -338,8 +462,19 @@ function GroupDetails({ group, onBack }) {
 
               <p className="mt-1 text-sm text-slate-400">
                 {expenses.length}{" "}
-                {expenses.length === 1 ? "recorded expense" : "recorded expenses"}
+                {expenses.length === 1
+                  ? "recorded expense"
+                  : "recorded expenses"}
               </p>
+
+              {expenseActionError && (
+                <p
+                  className="mt-4 rounded-lg border border-red-400/20 bg-red-400/[0.05] p-3 text-sm text-red-300"
+                  role="alert"
+                >
+                  {expenseActionError}
+                </p>
+              )}
 
               <div className="mt-6 space-y-4">
                 {expenses.length === 0 ? (
@@ -365,13 +500,14 @@ function GroupDetails({ group, onBack }) {
                       <button
                         type="button"
                         aria-expanded={expandedExpense === expense.id}
-                        onClick={() =>
+                        onClick={() => {
                           setExpandedExpense(
                             expandedExpense === expense.id
                               ? null
                               : expense.id
-                          )
-                        }
+                          );
+                          setExpenseActionError("");
+                        }}
                         className="flex w-full items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300"
                       >
                         <div className="min-w-0">
@@ -392,38 +528,179 @@ function GroupDetails({ group, onBack }) {
                           <p className="mt-1 text-xs text-slate-500">
                             {expandedExpense === expense.id
                               ? "Hide details ↑"
-                              : "View split ↓"}
+                              : "View details ↓"}
                           </p>
                         </div>
                       </button>
 
                       {expandedExpense === expense.id && (
                         <div className="mt-4 border-t border-white/10 pt-4">
-                          <p className="mb-3 text-sm font-semibold text-slate-300">
-                            Individual shares
-                          </p>
+                          {editingExpense === expense.id ? (
+                            <div>
+                              <h4 className="mb-4 font-semibold text-slate-200">
+                                Edit expense
+                              </h4>
 
-                          {!expense.splits || expense.splits.length === 0 ? (
-                            <p className="text-sm text-slate-500">
-                              No split details available for this expense.
-                            </p>
-                          ) : (
-                            <div className="space-y-3">
-                              {expense.splits.map((split) => (
-                                <div
-                                  key={split.user_id}
-                                  className="flex justify-between gap-3 text-sm"
-                                >
-                                  <span className="break-words text-slate-400">
-                                    {split.user_name}
-                                  </span>
+                              <form
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  handleUpdateExpense(expense.id);
+                                }}
+                                className="space-y-4"
+                              >
+                                <div>
+                                  <label
+                                    htmlFor={`edit-description-${expense.id}`}
+                                    className="mb-2 block text-sm text-slate-400"
+                                  >
+                                    Description
+                                  </label>
 
-                                  <span className="shrink-0 font-medium">
-                                    ₹{split.amount_owed}
-                                  </span>
+                                  <input
+                                    id={`edit-description-${expense.id}`}
+                                    type="text"
+                                    maxLength={100}
+                                    required
+                                    value={editDescription}
+                                    onChange={(event) =>
+                                      setEditDescription(event.target.value)
+                                    }
+                                    disabled={savingExpense}
+                                    className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2.5 text-sm text-white outline-none transition focus:border-lime-300 disabled:opacity-50"
+                                  />
                                 </div>
-                              ))}
+
+                                <div>
+                                  <label
+                                    htmlFor={`edit-amount-${expense.id}`}
+                                    className="mb-2 block text-sm text-slate-400"
+                                  >
+                                    Amount (₹)
+                                  </label>
+
+                                  <input
+                                    id={`edit-amount-${expense.id}`}
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    required
+                                    value={editAmount}
+                                    onChange={(event) =>
+                                      setEditAmount(event.target.value)
+                                    }
+                                    disabled={savingExpense}
+                                    className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2.5 text-sm text-white outline-none transition focus:border-lime-300 disabled:opacity-50"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label
+                                    htmlFor={`edit-payer-${expense.id}`}
+                                    className="mb-2 block text-sm text-slate-400"
+                                  >
+                                    Paid by
+                                  </label>
+
+                                  <select
+                                    id={`edit-payer-${expense.id}`}
+                                    required
+                                    value={editPaidBy}
+                                    onChange={(event) =>
+                                      setEditPaidBy(event.target.value)
+                                    }
+                                    disabled={savingExpense}
+                                    className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2.5 text-sm text-white outline-none transition focus:border-lime-300 disabled:opacity-50"
+                                  >
+                                    <option value="" disabled>
+                                      Select payer
+                                    </option>
+
+                                    {members.map((member) => (
+                                      <option
+                                        key={member.id}
+                                        value={member.id}
+                                        className="bg-slate-900"
+                                      >
+                                        {member.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-col gap-2 pt-2 sm:flex-row">
+                                  <button
+                                    type="submit"
+                                    disabled={savingExpense}
+                                    className="rounded-full bg-lime-300 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    {savingExpense ? "Saving..." : "Save changes"}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={cancelEditing}
+                                    disabled={savingExpense}
+                                    className="rounded-full border border-white/10 px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 disabled:opacity-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </form>
                             </div>
+                          ) : (
+                            <>
+                              <p className="mb-3 text-sm font-semibold text-slate-300">
+                                Individual shares
+                              </p>
+
+                              {!expense.splits ||
+                              expense.splits.length === 0 ? (
+                                <p className="text-sm text-slate-500">
+                                  No split details available for this expense.
+                                </p>
+                              ) : (
+                                <div className="space-y-3">
+                                  {expense.splits.map((split) => (
+                                    <div
+                                      key={split.user_id}
+                                      className="flex justify-between gap-3 text-sm"
+                                    >
+                                      <span className="break-words text-slate-400">
+                                        {split.user_name}
+                                      </span>
+
+                                      <span className="shrink-0 font-medium">
+                                        ₹{split.amount_owed}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="mt-5 flex flex-wrap gap-3 border-t border-white/10 pt-4">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditing(expense)}
+                                  disabled={deletingExpense === expense.id}
+                                  className="rounded-full border border-lime-300/30 px-4 py-2 text-sm font-semibold text-lime-300 transition hover:bg-lime-300/10 disabled:opacity-50"
+                                >
+                                  ✎ Edit
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteExpense(expense.id)
+                                  }
+                                  disabled={deletingExpense === expense.id}
+                                  className="rounded-full border border-red-400/30 px-4 py-2 text-sm font-semibold text-red-400 transition hover:bg-red-400/10 disabled:opacity-50"
+                                >
+                                  {deletingExpense === expense.id
+                                    ? "Deleting..."
+                                    : "Delete"}
+                                </button>
+                              </div>
+                            </>
                           )}
                         </div>
                       )}

@@ -1,3 +1,4 @@
+
 const request = require("supertest");
 const jwt = require("jsonwebtoken");
 const app = require("../app");
@@ -39,6 +40,23 @@ async function createGroup(token, name) {
     expect(response.statusCode).toBe(201);
 
     return response.body.id;
+}
+
+async function createExpense(token, groupID, data = {}) {
+    const response = await request(app)
+        .post("/api/expenses")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+            description: "Test Expense",
+            amount: 500,
+            paidBy: 1,
+            groupID,
+            ...data
+        });
+
+    expect(response.statusCode).toBe(201);
+
+    return response.body;
 }
 
 // POST /api/expenses
@@ -127,6 +145,7 @@ describe("POST /api/expenses", () => {
             await cleanupGroup(groupID);
         }
     });
+
     test("should reject an expense with a numeric-only description", async () => {
         const token = createToken(1);
         let groupID;
@@ -153,6 +172,7 @@ describe("POST /api/expenses", () => {
             await cleanupGroup(groupID);
         }
     });
+
     test("should reject an expense paid by a non-member", async () => {
         const token = createToken(1);
         let groupID;
@@ -245,6 +265,295 @@ describe("GET /api/expenses", () => {
         } finally {
             await cleanupGroup(groupID);
         }
+    });
+});
+
+// PUT /api/expenses/:expenseID
+describe("PUT /api/expenses/:expenseID", () => {
+
+    test("should update an expense and recalculate its splits", async () => {
+        const token = createToken(1);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(token, "Update Expense Test");
+            expense = await createExpense(token, groupID);
+
+            const response = await request(app)
+                .put(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${token}`)
+                .send({
+                    description: "Updated Dinner",
+                    amount: 900,
+                    paidBy: 1
+                });
+
+            expect(response.statusCode).toBe(200);
+            expect(response.body.description).toBe("Updated Dinner");
+            expect(Number(response.body.amount)).toBe(900);
+            expect(Number(response.body.paid_by)).toBe(1);
+            expect(response.body.paid_by_name).toBeDefined();
+
+            const splitResult = await pool.query(
+                `SELECT * FROM expense_splits
+                 WHERE expense_id = $1`,
+                [expense.id]
+            );
+
+            expect(splitResult.rows).toHaveLength(1);
+            expect(Number(splitResult.rows[0].amount_owed)).toBe(900);
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should reject an update without an authentication token", async () => {
+        const response = await request(app)
+            .put("/api/expenses/1")
+            .send({
+                description: "Updated Dinner",
+                amount: 900,
+                paidBy: 1
+            });
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    test("should reject an invalid expense ID", async () => {
+        const token = createToken(1);
+
+        const response = await request(app)
+            .put("/api/expenses/invalid")
+            .set("Authorization", `Bearer ${token}`)
+            .send({
+                description: "Updated Dinner",
+                amount: 900,
+                paidBy: 1
+            });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should reject an update with an invalid amount", async () => {
+        const token = createToken(1);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(token, "Invalid Update Amount Test");
+            expense = await createExpense(token, groupID);
+
+            const response = await request(app)
+                .put(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${token}`)
+                .send({
+                    description: "Updated Dinner",
+                    amount: 0,
+                    paidBy: 1
+                });
+
+            expect(response.statusCode).toBe(400);
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should reject a numeric-only description", async () => {
+        const token = createToken(1);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(token, "Invalid Update Description Test");
+            expense = await createExpense(token, groupID);
+
+            const response = await request(app)
+                .put(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${token}`)
+                .send({
+                    description: "123",
+                    amount: 900,
+                    paidBy: 1
+                });
+
+            expect(response.statusCode).toBe(400);
+            expect(response.body.error).toBe(
+                "Description must contain at least one letter"
+            );
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should reject a payer who is not a group member", async () => {
+        const token = createToken(1);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(token, "Invalid Update Payer Test");
+            expense = await createExpense(token, groupID);
+
+            const response = await request(app)
+                .put(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${token}`)
+                .send({
+                    description: "Updated Dinner",
+                    amount: 900,
+                    paidBy: 2
+                });
+
+            expect(response.statusCode).toBe(400);
+            expect(response.body.error).toBe(
+                "Payer must be a member of this group"
+            );
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should prevent a non-member from updating an expense", async () => {
+        const creatorToken = createToken(1);
+        const nonMemberToken = createToken(2);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(creatorToken, "Unauthorized Update Test");
+            expense = await createExpense(creatorToken, groupID);
+
+            const response = await request(app)
+                .put(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${nonMemberToken}`)
+                .send({
+                    description: "Unauthorized Update",
+                    amount: 900,
+                    paidBy: 1
+                });
+
+            expect(response.statusCode).toBe(404);
+            expect(response.body.error).toBe("Expense not found");
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should return 404 when updating a nonexistent expense", async () => {
+        const token = createToken(1);
+
+        const response = await request(app)
+            .put("/api/expenses/2147483647")
+            .set("Authorization", `Bearer ${token}`)
+            .send({
+                description: "Updated Dinner",
+                amount: 900,
+                paidBy: 1
+            });
+
+        expect(response.statusCode).toBe(404);
+    });
+});
+
+// DELETE /api/expenses/:expenseID
+describe("DELETE /api/expenses/:expenseID", () => {
+
+    test("should delete an expense and its associated splits", async () => {
+        const token = createToken(1);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(token, "Delete Expense Test");
+            expense = await createExpense(token, groupID);
+
+            const response = await request(app)
+                .delete(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${token}`);
+
+            expect(response.statusCode).toBe(200);
+            expect(response.body.message).toBe(
+                "Expense deleted successfully"
+            );
+
+            const expenseResult = await pool.query(
+                "SELECT * FROM expenses WHERE id = $1",
+                [expense.id]
+            );
+
+            const splitResult = await pool.query(
+                "SELECT * FROM expense_splits WHERE expense_id = $1",
+                [expense.id]
+            );
+
+            expect(expenseResult.rows).toHaveLength(0);
+            expect(splitResult.rows).toHaveLength(0);
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should reject deletion without an authentication token", async () => {
+        const response = await request(app)
+            .delete("/api/expenses/1");
+
+        expect(response.statusCode).toBe(401);
+    });
+
+    test("should reject an invalid expense ID", async () => {
+        const token = createToken(1);
+
+        const response = await request(app)
+            .delete("/api/expenses/invalid")
+            .set("Authorization", `Bearer ${token}`);
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    test("should prevent a non-member from deleting an expense", async () => {
+        const creatorToken = createToken(1);
+        const nonMemberToken = createToken(2);
+        let groupID;
+        let expense;
+
+        try {
+            groupID = await createGroup(creatorToken, "Unauthorized Delete Test");
+            expense = await createExpense(creatorToken, groupID);
+
+            const response = await request(app)
+                .delete(`/api/expenses/${expense.id}`)
+                .set("Authorization", `Bearer ${nonMemberToken}`);
+
+            expect(response.statusCode).toBe(404);
+            expect(response.body.error).toBe("Expense not found");
+
+            // Verify the original expense still exists
+            const result = await pool.query(
+                "SELECT * FROM expenses WHERE id = $1",
+                [expense.id]
+            );
+
+            expect(result.rows).toHaveLength(1);
+
+        } finally {
+            await cleanupGroup(groupID);
+        }
+    });
+
+    test("should return 404 when deleting a nonexistent expense", async () => {
+        const token = createToken(1);
+
+        const response = await request(app)
+            .delete("/api/expenses/2147483647")
+            .set("Authorization", `Bearer ${token}`);
+
+        expect(response.statusCode).toBe(404);
     });
 });
 
