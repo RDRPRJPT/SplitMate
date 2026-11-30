@@ -12,6 +12,17 @@ function AddMember({ groupID, onMemberAdded }) {
 
   const isSubmitting = useRef(false);
 
+  // Automatically dismiss success notification after 3 seconds.
+  useEffect(() => {
+    if (!success) return;
+
+    const timer = setTimeout(() => {
+      setSuccess("");
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [success]);
+
   // Fetch all available users
   const fetchUsers = async () => {
     try {

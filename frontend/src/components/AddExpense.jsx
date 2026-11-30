@@ -1,5 +1,5 @@
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "../api";
 
 function AddExpense({ groupID, members, onExpenseAdded }) {
@@ -10,8 +10,18 @@ function AddExpense({ groupID, members, onExpenseAdded }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Prevent multiple submissions before React re-renders.
   const isSubmitting = useRef(false);
+
+  // Automatically dismiss success notification after 3 seconds.
+  useEffect(() => {
+    if (!success) return;
+
+    const timer = setTimeout(() => {
+      setSuccess("");
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [success]);
 
   const handleAddExpense = async (e) => {
     e.preventDefault();
