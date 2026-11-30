@@ -278,7 +278,7 @@ Potential future enhancements include:
 
 ## Author
 
-RDR
+Rudra Prajapati
 
 GitHub: https://github.com/RDRPRJPT
 
